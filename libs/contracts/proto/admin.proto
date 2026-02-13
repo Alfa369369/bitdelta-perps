@@ -1,0 +1,123 @@
+syntax = "proto3";
+
+package bitdelta.contracts.v1;
+
+option go_package = "github.com/bitdelta/perps/libs/contracts/gen/go/v1";
+
+import "google/protobuf/timestamp.proto";
+import "common.proto";
+
+// Kill switch control.
+message KillSwitch {
+  bool global = 1;                    // Kill all symbols
+  repeated string symbols = 2;        // Kill specific symbols
+  string reason = 3;
+  string operator_id = 4;
+  google.protobuf.Timestamp activated_at = 5;
+}
+
+// Per-symbol trading limits.
+message SymbolConfig {
+  string symbol = 1;
+  Currency quote_currency = 2;
+  Decimal tick_size = 3;              // Price increment
+  Decimal lot_size = 4;               // Quantity increment
+  Decimal min_quantity = 5;
+  Decimal max_order_quantity = 6;
+  Decimal max_order_notional = 7;     // Max notional per order
+  Decimal max_position_notional = 8;  // Max notional per user position
+  int32 max_leverage = 9;
+  Decimal maker_fee_rate = 10;        // e.g. "0.0002" = 0.02%
+  Decimal taker_fee_rate = 11;        // e.g. "0.0004" = 0.04%
+  Decimal liquidation_fee_rate = 12;  // e.g. "0.005" = 0.5%
+  bool trading_enabled = 13;
+  repeated LeverageTier leverage_tiers = 14;
+  google.protobuf.Timestamp updated_at = 15;
+}
+
+message LeverageTier {
+  int32 tier = 1;
+  Decimal max_notional = 2;
+  int32 max_leverage = 3;
+  Decimal maintenance_margin_rate = 4;
+  Decimal maintenance_amount = 5;     // Cumulative discount from lower tiers
+}
+
+// A-book / B-book internalization controls.
+message ABBookConfig {
+  string symbol = 1;                  // Empty = global default
+  double internalization_ratio = 2;   // Target ratio 0.0-1.0 (e.g. 0.7 = 70% B-book)
+  Decimal max_unhedged_notional = 3;  // Max unhedged exposure in quote currency
+  int64 hedge_delay_ms = 4;           // Delay before hedging to allow natural offset
+  bool auto_hedge_enabled = 5;
+  string preferred_hedge_venue = 6;   // Primary venue for hedging
+  google.protobuf.Timestamp updated_at = 7;
+}
+
+// Risk engine service definition for synchronous calls.
+service RiskService {
+  // Pre-trade margin check. Called by API gateway before submitting order.
+  rpc PreTradeCheck(PreTradeCheckRequest) returns (PreTradeCheckResponse);
+
+  // Get current margin state for a user.
+  rpc GetMarginState(GetMarginStateRequest) returns (GetMarginStateResponse);
+}
+
+message PreTradeCheckRequest {
+  string user_id = 1;
+  string symbol = 2;
+  Side side = 3;
+  Decimal quantity = 4;
+  Decimal price = 5;
+  int32 leverage = 6;
+  MarginMode margin_mode = 7;
+  OrderType order_type = 8;
+  bool reduce_only = 9;
+}
+
+message PreTradeCheckResponse {
+  bool approved = 1;
+  string reject_reason = 2;
+  Decimal required_margin = 3;
+  Decimal available_margin = 4;
+}
+
+message GetMarginStateRequest {
+  string user_id = 1;
+  Currency currency = 2;
+}
+
+message GetMarginStateResponse {
+  MarginState margin_state = 1;
+  repeated Position positions = 2;
+}
+
+// Ledger service definition for synchronous calls.
+service LedgerService {
+  rpc GetBalance(GetBalanceRequest) returns (GetBalanceResponse);
+  rpc GetEntries(GetEntriesRequest) returns (GetEntriesResponse);
+}
+
+message GetBalanceRequest {
+  string user_id = 1;
+  Currency currency = 2;
+}
+
+message GetBalanceResponse {
+  Decimal available = 1;
+  Decimal locked = 2;
+  Decimal total = 3;
+}
+
+message GetEntriesRequest {
+  string user_id = 1;
+  Currency currency = 2;
+  int64 limit = 3;
+  int64 offset = 4;
+  EntryType entry_type_filter = 5;
+}
+
+message GetEntriesResponse {
+  repeated LedgerEntry entries = 1;
+  int64 total_count = 2;
+}

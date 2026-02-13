@@ -1,0 +1,60 @@
+syntax = "proto3";
+
+package bitdelta.contracts.v1;
+
+option go_package = "github.com/bitdelta/perps/libs/contracts/gen/go/v1";
+
+import "google/protobuf/timestamp.proto";
+import "common.proto";
+
+// Price tick from an external venue.
+message VenuePriceTick {
+  string venue = 1;          // "binance", "bybit", "okx"
+  string symbol = 2;         // Internal symbol e.g. "BTCUSDT"
+  Decimal bid_price = 3;
+  Decimal ask_price = 4;
+  Decimal mid_price = 5;     // (bid + ask) / 2
+  Decimal last_price = 6;
+  Decimal volume_24h = 7;
+  google.protobuf.Timestamp received_at = 8;
+}
+
+// Computed price update published by the price engine.
+message PriceTick {
+  string symbol = 1;
+  Decimal index_price = 2;       // Weighted median of venue spot prices
+  Decimal mark_price = 3;        // Index + EMA funding basis, dampened
+  Decimal last_funding_rate = 4; // Most recent funding rate
+  Decimal estimated_funding_rate = 5; // Predicted next funding rate
+
+  // Constituent venue prices
+  repeated VenuePriceTick venue_prices = 6;
+
+  int64 sequence = 7;
+  google.protobuf.Timestamp computed_at = 8;
+}
+
+// Funding rate computed by the funding engine.
+message FundingRate {
+  string symbol = 1;
+  Decimal funding_rate = 2;      // Signed: positive = longs pay shorts
+  Decimal premium_index = 3;
+  Decimal mark_price = 4;
+  int64 funding_interval = 5;    // Interval number (monotonically increasing)
+  google.protobuf.Timestamp funding_time = 6;
+  google.protobuf.Timestamp next_funding_time = 7;
+}
+
+// Funding payment for a single position.
+message FundingPayment {
+  string payment_id = 1;
+  string user_id = 2;
+  string symbol = 3;
+  PositionSide position_side = 4;
+  Decimal position_quantity = 5;
+  Decimal mark_price = 6;
+  Decimal funding_rate = 7;
+  Decimal payment_amount = 8;    // Positive = user pays, negative = user receives
+  int64 funding_interval = 9;
+  google.protobuf.Timestamp funding_time = 10;
+}

@@ -1,0 +1,192 @@
+version: "3.9"
+
+services:
+  # ── Infrastructure ──
+
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: bitdelta
+      POSTGRES_PASSWORD: bitdelta_dev
+      POSTGRES_DB: bitdelta_ledger
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./deployments/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bitdelta"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  redpanda:
+    image: docker.redpanda.com/redpandadata/redpanda:v23.3.5
+    command:
+      - redpanda
+      - start
+      - --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr internal://redpanda:9092,external://localhost:19092
+      - --pandaproxy-addr internal://0.0.0.0:8082,external://0.0.0.0:18082
+      - --advertise-pandaproxy-addr internal://redpanda:8082,external://localhost:18082
+      - --schema-registry-addr internal://0.0.0.0:8081,external://0.0.0.0:18081
+      - --smp 1
+      - --memory 512M
+      - --reserve-memory 0M
+      - --overprovisioned
+      - --default-log-level=warn
+    ports:
+      - "19092:19092"
+      - "18082:18082"
+      - "18081:18081"
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -q 'HEALTHY'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redpanda-console:
+    image: docker.redpanda.com/redpandadata/console:v2.4.0
+    ports:
+      - "8080:8080"
+    environment:
+      KAFKA_BROKERS: "redpanda:9092"
+    depends_on:
+      redpanda:
+        condition: service_healthy
+
+  # ── Application Services ──
+
+  matching-engine:
+    build:
+      context: .
+      dockerfile: services/matching-engine/Dockerfile
+    environment:
+      KAFKA_BROKERS: "redpanda:9092"
+      LOG_LEVEL: info
+      SYMBOLS: "BTCUSDT,ETHUSDT"
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    restart: unless-stopped
+
+  risk-engine:
+    build:
+      context: .
+      dockerfile: services/risk-engine/Dockerfile
+    environment:
+      KAFKA_BROKERS: "redpanda:9092"
+      REDIS_URL: "redis://redis:6379"
+      LOG_LEVEL: info
+    ports:
+      - "50051:50051"
+    depends_on:
+      redpanda:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  price-engine:
+    build:
+      context: .
+      dockerfile: services/price-engine/Dockerfile
+    environment:
+      KAFKA_BROKERS: "redpanda:9092"
+      BINANCE_WS: "wss://fstream.binance.com/ws"
+      BYBIT_WS: "wss://stream.bybit.com/v5/public/linear"
+      LOG_LEVEL: info
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    restart: unless-stopped
+
+  funding-engine:
+    build:
+      context: .
+      dockerfile: services/funding-engine/Dockerfile
+    environment:
+      KAFKA_BROKERS: "redpanda:9092"
+      FUNDING_INTERVAL_HOURS: "8"
+      LOG_LEVEL: info
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    restart: unless-stopped
+
+  ledger:
+    build:
+      context: .
+      dockerfile: services/ledger/Dockerfile
+    environment:
+      KAFKA_BROKERS: "redpanda:9092"
+      DATABASE_URL: "postgres://bitdelta:bitdelta_dev@postgres:5432/bitdelta_ledger?sslmode=disable"
+      LOG_LEVEL: info
+    ports:
+      - "50052:50052"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+    restart: unless-stopped
+
+  bridge:
+    build:
+      context: .
+      dockerfile: services/bridge/Dockerfile
+    environment:
+      KAFKA_BROKERS: "redpanda:9092"
+      BINANCE_API_KEY: "${BINANCE_API_KEY:-}"
+      BINANCE_API_SECRET: "${BINANCE_API_SECRET:-}"
+      BYBIT_API_KEY: "${BYBIT_API_KEY:-}"
+      BYBIT_API_SECRET: "${BYBIT_API_SECRET:-}"
+      LOG_LEVEL: info
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    restart: unless-stopped
+
+  api-gateway:
+    build:
+      context: services/api-gateway
+      dockerfile: Dockerfile
+    environment:
+      PORT: "3000"
+      KAFKA_BROKERS: "redpanda:9092"
+      RISK_ENGINE_GRPC: "risk-engine:50051"
+      LEDGER_GRPC: "ledger:50052"
+    ports:
+      - "3000:3000"
+    depends_on:
+      - risk-engine
+      - ledger
+      - redpanda
+    restart: unless-stopped
+
+  marketdata-ws:
+    build:
+      context: services/marketdata-ws
+      dockerfile: Dockerfile
+    environment:
+      WS_PORT: "4000"
+      KAFKA_BROKERS: "redpanda:9092"
+    ports:
+      - "4000:4000"
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres_data:

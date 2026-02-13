@@ -1,0 +1,57 @@
+syntax = "proto3";
+
+package bitdelta.contracts.v1;
+
+option go_package = "github.com/bitdelta/perps/libs/contracts/gen/go/v1";
+
+import "google/protobuf/timestamp.proto";
+import "common.proto";
+
+// Position state maintained by the risk engine.
+message Position {
+  string position_id = 1;
+  string user_id = 2;
+  string symbol = 3;
+  PositionSide position_side = 4;  // BOTH for one-way, LONG/SHORT for hedge
+  MarginMode margin_mode = 5;
+
+  Decimal quantity = 6;            // Absolute position size
+  Decimal entry_price = 7;         // Average entry price
+  int32 leverage = 8;
+
+  Decimal unrealized_pnl = 9;     // Computed against mark price
+  Decimal realized_pnl = 10;      // Accumulated realized PnL
+  Decimal liquidation_price = 11;
+
+  // Isolated margin fields
+  Decimal isolated_margin = 12;    // Margin allocated to this position
+  Decimal isolated_wallet = 13;    // isolated_margin + unrealized_pnl
+
+  google.protobuf.Timestamp opened_at = 14;
+  google.protobuf.Timestamp updated_at = 15;
+}
+
+// Margin state for a user's futures account.
+message MarginState {
+  string user_id = 1;
+  Currency currency = 2;
+
+  Decimal wallet_balance = 3;          // Total deposited
+  Decimal unrealized_pnl = 4;         // Sum across all cross positions
+  Decimal margin_balance = 5;          // wallet_balance + unrealized_pnl
+  Decimal available_balance = 6;       // margin_balance - used_margin - order_margin
+  Decimal used_margin = 7;             // Sum of initial margins for open positions
+  Decimal order_margin = 8;            // Margin frozen for open orders
+  Decimal maintenance_margin = 9;      // Sum of maintenance margins
+
+  double margin_ratio = 10;           // maintenance_margin / margin_balance (0-1, 1 = liquidation)
+
+  google.protobuf.Timestamp computed_at = 11;
+}
+
+// Position update event.
+message PositionUpdate {
+  Position position = 1;
+  string trigger = 2;  // "fill", "liquidation", "funding", "mark_price_update"
+  string fill_id = 3;  // Reference to triggering fill, if applicable
+}

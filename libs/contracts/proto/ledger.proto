@@ -1,0 +1,55 @@
+syntax = "proto3";
+
+package bitdelta.contracts.v1;
+
+option go_package = "github.com/bitdelta/perps/libs/contracts/gen/go/v1";
+
+import "google/protobuf/timestamp.proto";
+import "common.proto";
+
+enum EntryType {
+  ENTRY_TYPE_UNSPECIFIED = 0;
+  ENTRY_TYPE_DEPOSIT = 1;
+  ENTRY_TYPE_WITHDRAWAL = 2;
+  ENTRY_TYPE_MARGIN_LOCK = 3;
+  ENTRY_TYPE_MARGIN_RELEASE = 4;
+  ENTRY_TYPE_REALIZED_PNL = 5;
+  ENTRY_TYPE_TRADING_FEE = 6;
+  ENTRY_TYPE_FUNDING_PAYMENT = 7;
+  ENTRY_TYPE_LIQUIDATION = 8;
+  ENTRY_TYPE_LIQUIDATION_FEE = 9;
+  ENTRY_TYPE_INSURANCE_CONTRIBUTION = 10;
+  ENTRY_TYPE_INSURANCE_DEDUCTION = 11;
+  ENTRY_TYPE_ADL_SETTLEMENT = 12;
+  ENTRY_TYPE_HEDGE_TRANSFER = 13;
+}
+
+// A single ledger entry (one half of a double-entry posting).
+message LedgerEntry {
+  string entry_id = 1;
+  string transaction_id = 2;    // Groups debit+credit into one atomic tx
+  string account_id = 3;        // e.g. "user:123:futures:USDT"
+  EntryType entry_type = 4;
+  Currency currency = 5;
+
+  Decimal debit = 6;            // Positive if this is a debit
+  Decimal credit = 7;           // Positive if this is a credit
+  Decimal balance_after = 8;    // Account balance after this entry
+
+  string reference_id = 9;      // e.g. trade_id, funding_payment_id
+  string reference_type = 10;   // "fill", "funding", "deposit", etc.
+  map<string, string> metadata = 11;
+
+  int64 sequence = 12;
+  google.protobuf.Timestamp created_at = 13;
+}
+
+// A complete ledger transaction (always contains matching debits and credits).
+message LedgerTransaction {
+  string transaction_id = 1;
+  string tx_type = 2;           // "trade", "funding", "deposit", etc.
+  repeated LedgerEntry entries = 3;
+  string reference_id = 4;
+  map<string, string> metadata = 5;
+  google.protobuf.Timestamp created_at = 6;
+}

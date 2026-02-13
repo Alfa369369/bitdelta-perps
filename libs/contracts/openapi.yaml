@@ -1,0 +1,570 @@
+openapi: "3.0.3"
+info:
+  title: BitDelta Perpetual Futures API
+  version: "1.0.0"
+  description: USDT/USDC-margined perpetual futures trading API
+
+servers:
+  - url: https://api.bitdelta.com/api/v1
+    description: Production
+  - url: http://localhost:3000/api/v1
+    description: Local development
+
+security:
+  - ApiKeyAuth: []
+
+paths:
+  /order:
+    post:
+      operationId: placeOrder
+      summary: Place a new order
+      tags: [Trading]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlaceOrderRequest"
+      responses:
+        "201":
+          description: Order accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/InsufficientMargin"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /order/{orderId}:
+    delete:
+      operationId: cancelOrder
+      summary: Cancel an open order
+      tags: [Trading]
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Order cancelled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /orders:
+    get:
+      operationId: listOpenOrders
+      summary: List open orders
+      tags: [Trading]
+      parameters:
+        - name: symbol
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of open orders
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  orders:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/OrderResponse"
+    delete:
+      operationId: cancelAllOrders
+      summary: Cancel all open orders
+      tags: [Trading]
+      parameters:
+        - name: symbol
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: All orders cancelled
+
+  /positions:
+    get:
+      operationId: listPositions
+      summary: List open positions
+      tags: [Account]
+      parameters:
+        - name: symbol
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of positions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  positions:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/PositionResponse"
+
+  /account:
+    get:
+      operationId: getAccount
+      summary: Get futures account balance and margin
+      tags: [Account]
+      responses:
+        "200":
+          description: Account details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountResponse"
+
+  /leverage:
+    post:
+      operationId: setLeverage
+      summary: Set leverage for a symbol
+      tags: [Account]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [symbol, leverage]
+              properties:
+                symbol:
+                  type: string
+                leverage:
+                  type: integer
+                  minimum: 1
+                  maximum: 125
+      responses:
+        "200":
+          description: Leverage updated
+
+  /margin-type:
+    post:
+      operationId: setMarginType
+      summary: Switch between cross and isolated margin
+      tags: [Account]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [symbol, marginType]
+              properties:
+                symbol:
+                  type: string
+                marginType:
+                  type: string
+                  enum: [CROSS, ISOLATED]
+      responses:
+        "200":
+          description: Margin type updated
+
+  /funding-rate:
+    get:
+      operationId: getFundingRates
+      summary: Get current and predicted funding rates
+      tags: [Market]
+      parameters:
+        - name: symbol
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Funding rates
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rates:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/FundingRateResponse"
+
+  /trades:
+    get:
+      operationId: getUserTrades
+      summary: Get user trade history
+      tags: [Account]
+      parameters:
+        - name: symbol
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 100
+        - name: startTime
+          in: query
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: Trade history
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  trades:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/TradeResponse"
+
+  # Admin endpoints
+  /admin/kill-switch:
+    post:
+      operationId: toggleKillSwitch
+      summary: Toggle kill switch
+      tags: [Admin]
+      security:
+        - AdminAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled:
+                  type: boolean
+                symbols:
+                  type: array
+                  items:
+                    type: string
+                reason:
+                  type: string
+      responses:
+        "200":
+          description: Kill switch toggled
+
+  /admin/symbol-config:
+    post:
+      operationId: updateSymbolConfig
+      summary: Update symbol trading parameters
+      tags: [Admin]
+      security:
+        - AdminAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SymbolConfigRequest"
+      responses:
+        "200":
+          description: Symbol config updated
+
+  /admin/ab-book:
+    post:
+      operationId: updateABBookConfig
+      summary: Update A/B book internalization controls
+      tags: [Admin]
+      security:
+        - AdminAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ABBookConfigRequest"
+      responses:
+        "200":
+          description: A/B book config updated
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-BD-APIKEY
+    AdminAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  responses:
+    BadRequest:
+      description: Invalid request parameters
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    InsufficientMargin:
+      description: Insufficient margin for order
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    RateLimited:
+      description: Rate limit exceeded
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+
+  schemas:
+    PlaceOrderRequest:
+      type: object
+      required: [symbol, side, type, quantity]
+      properties:
+        symbol:
+          type: string
+          example: BTCUSDT
+        side:
+          type: string
+          enum: [BUY, SELL]
+        type:
+          type: string
+          enum: [LIMIT, MARKET, STOP_LIMIT, STOP_MARKET, TRAILING_STOP]
+        timeInForce:
+          type: string
+          enum: [GTC, IOC, FOK, POST_ONLY]
+          default: GTC
+        quantity:
+          type: string
+          description: Base quantity as decimal string
+          example: "0.5"
+        price:
+          type: string
+          description: Limit price (required for LIMIT orders)
+          example: "50000.00"
+        stopPrice:
+          type: string
+          description: Trigger price for stop orders
+        trailingDelta:
+          type: string
+        leverage:
+          type: integer
+          minimum: 1
+          maximum: 125
+        marginType:
+          type: string
+          enum: [CROSS, ISOLATED]
+        positionSide:
+          type: string
+          enum: [BOTH, LONG, SHORT]
+          default: BOTH
+        reduceOnly:
+          type: boolean
+          default: false
+        closePosition:
+          type: boolean
+          default: false
+        clientOrderId:
+          type: string
+          maxLength: 36
+
+    OrderResponse:
+      type: object
+      properties:
+        orderId:
+          type: string
+        clientOrderId:
+          type: string
+        symbol:
+          type: string
+        side:
+          type: string
+        type:
+          type: string
+        status:
+          type: string
+          enum: [NEW, PARTIALLY_FILLED, FILLED, CANCELED, REJECTED, EXPIRED]
+        quantity:
+          type: string
+        filledQuantity:
+          type: string
+        price:
+          type: string
+        avgFillPrice:
+          type: string
+        leverage:
+          type: integer
+        reduceOnly:
+          type: boolean
+        createdAt:
+          type: integer
+          format: int64
+        updatedAt:
+          type: integer
+          format: int64
+
+    PositionResponse:
+      type: object
+      properties:
+        symbol:
+          type: string
+        positionSide:
+          type: string
+          enum: [BOTH, LONG, SHORT]
+        marginType:
+          type: string
+          enum: [CROSS, ISOLATED]
+        quantity:
+          type: string
+        entryPrice:
+          type: string
+        markPrice:
+          type: string
+        unrealizedPnl:
+          type: string
+        realizedPnl:
+          type: string
+        leverage:
+          type: integer
+        liquidationPrice:
+          type: string
+        isolatedMargin:
+          type: string
+        marginRatio:
+          type: string
+        updatedAt:
+          type: integer
+          format: int64
+
+    AccountResponse:
+      type: object
+      properties:
+        currency:
+          type: string
+        walletBalance:
+          type: string
+        unrealizedPnl:
+          type: string
+        marginBalance:
+          type: string
+        availableBalance:
+          type: string
+        usedMargin:
+          type: string
+        orderMargin:
+          type: string
+        maintenanceMargin:
+          type: string
+        marginRatio:
+          type: string
+
+    FundingRateResponse:
+      type: object
+      properties:
+        symbol:
+          type: string
+        fundingRate:
+          type: string
+        markPrice:
+          type: string
+        indexPrice:
+          type: string
+        fundingTime:
+          type: integer
+          format: int64
+        nextFundingTime:
+          type: integer
+          format: int64
+
+    TradeResponse:
+      type: object
+      properties:
+        tradeId:
+          type: string
+        orderId:
+          type: string
+        symbol:
+          type: string
+        side:
+          type: string
+        price:
+          type: string
+        quantity:
+          type: string
+        fee:
+          type: string
+        realizedPnl:
+          type: string
+        isMaker:
+          type: boolean
+        tradedAt:
+          type: integer
+          format: int64
+
+    SymbolConfigRequest:
+      type: object
+      required: [symbol]
+      properties:
+        symbol:
+          type: string
+        tickSize:
+          type: string
+        lotSize:
+          type: string
+        maxOrderNotional:
+          type: string
+        maxPositionNotional:
+          type: string
+        maxLeverage:
+          type: integer
+        makerFeeRate:
+          type: string
+        takerFeeRate:
+          type: string
+        tradingEnabled:
+          type: boolean
+
+    ABBookConfigRequest:
+      type: object
+      properties:
+        symbol:
+          type: string
+          description: Empty for global default
+        internalizationRatio:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+        maxUnhedgedNotional:
+          type: string
+        hedgeDelayMs:
+          type: integer
+        autoHedgeEnabled:
+          type: boolean
+        preferredHedgeVenue:
+          type: string
+
+    ErrorResponse:
+      type: object
+      properties:
+        code:
+          type: integer
+        message:
+          type: string
+        details:
+          type: object

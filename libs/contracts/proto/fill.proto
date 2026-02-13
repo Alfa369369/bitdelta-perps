@@ -1,0 +1,35 @@
+syntax = "proto3";
+
+package bitdelta.contracts.v1;
+
+option go_package = "github.com/bitdelta/perps/libs/contracts/gen/go/v1";
+
+import "google/protobuf/timestamp.proto";
+import "common.proto";
+
+// Fill (trade) emitted by the matching engine.
+message Fill {
+  string trade_id = 1;
+  string symbol = 2;
+
+  // Maker side
+  string maker_order_id = 3;
+  string maker_user_id = 4;
+
+  // Taker side
+  string taker_order_id = 5;
+  string taker_user_id = 6;
+
+  Side taker_side = 7;          // The taker's side (BUY or SELL)
+  Decimal price = 8;            // Execution price
+  Decimal quantity = 9;         // Filled quantity
+  Decimal quote_quantity = 10;  // price * quantity
+
+  Decimal maker_fee = 11;       // Fee charged to maker
+  Decimal taker_fee = 12;       // Fee charged to taker
+
+  bool is_liquidation = 13;     // True if one side is a liquidation order
+
+  int64 sequence = 14;          // Matching engine sequence
+  google.protobuf.Timestamp traded_at = 15;
+}

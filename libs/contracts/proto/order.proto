@@ -1,0 +1,63 @@
+syntax = "proto3";
+
+package bitdelta.contracts.v1;
+
+option go_package = "github.com/bitdelta/perps/libs/contracts/gen/go/v1";
+
+import "google/protobuf/timestamp.proto";
+import "common.proto";
+
+// Order submitted by a user or the liquidation engine.
+message Order {
+  string order_id = 1;
+  string user_id = 2;
+  string symbol = 3;
+  Side side = 4;
+  OrderType order_type = 5;
+  TimeInForce time_in_force = 6;
+  Decimal quantity = 7;          // Base quantity (e.g. 0.5 BTC)
+  Decimal price = 8;             // Limit price (0 for market orders)
+  Decimal stop_price = 9;        // Trigger price for stop orders
+  Decimal trailing_delta = 10;   // For trailing stop (in price or %)
+  int32 leverage = 11;
+  MarginMode margin_mode = 12;
+  PositionSide position_side = 13;
+  bool reduce_only = 14;
+  bool close_position = 15;      // Close entire position at market
+  string client_order_id = 16;   // User-assigned ID
+  bool is_liquidation = 17;      // True if submitted by liquidation engine
+  int64 sequence = 18;           // Monotonic sequence for determinism
+  google.protobuf.Timestamp created_at = 19;
+}
+
+// Order status update emitted by matching engine.
+message OrderUpdate {
+  string order_id = 1;
+  string user_id = 2;
+  string symbol = 3;
+  OrderStatus status = 4;
+  Decimal filled_quantity = 5;
+  Decimal remaining_quantity = 6;
+  Decimal avg_fill_price = 7;
+  string reject_reason = 8;      // Populated if status = REJECTED
+  int64 sequence = 9;
+  google.protobuf.Timestamp updated_at = 10;
+}
+
+// Cancel request.
+message CancelOrder {
+  string order_id = 1;
+  string user_id = 2;
+  string symbol = 3;
+  int64 sequence = 4;
+  google.protobuf.Timestamp created_at = 5;
+}
+
+// Cancel all orders for a user+symbol (used by liquidation).
+message CancelAllOrders {
+  string user_id = 1;
+  string symbol = 2;
+  string reason = 3;
+  int64 sequence = 4;
+  google.protobuf.Timestamp created_at = 5;
+}
